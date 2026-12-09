@@ -437,6 +437,34 @@ test('több pár --project nélkül: hiba', async () => {
   assert.equal(srv2.requests.length, 1);
 });
 
+// Ugyanahhoz a saját projekthez két pár: csak a munkatárs projektje választ.
+const TWINS = {
+  coworks: [{ id: 5, nickname: 'Szabolcs', level: 'project', project: 'MAD/SAC', their_project: 'sts' },
+    { id: 8, nickname: 'Szabolcs', level: 'task', project: 'MAD/SAC', their_project: 'madsac' }],
+  incoming: [{ id: 31, nickname: 'Szabolcs', level: 'project', project: null, their_project: 'madsac' },
+    { id: 32, nickname: 'Szabolcs', level: 'project', project: null, their_project: 'eps' }],
+  outgoing: [],
+};
+
+test('több pár ugyanazzal a saját projekttel: a --their-project választ', async () => {
+  const srv = await recorder((req) => (req.method === 'GET' ? [200, TWINS] : [200, { id: 5, ended: true }]));
+  const list = await cli(home(srv.url), ['cowork', 'list']);
+  assert.ok(list.stdout.includes('MAD/SAC  ↔  az övé: sts') || list.stdout.includes('MAD/SAC  ↔  theirs: sts'), list.stdout);
+  const amb = await cli(home(srv.url), ['cowork', 'Szabolcs', 'end', '--project', 'MAD/SAC']);
+  assert.equal(amb.status, 1);
+  assert.ok(amb.stderr.includes('MAD/SAC ↔ sts') && amb.stderr.includes('MAD/SAC ↔ madsac') && amb.stderr.includes('--their-project'), amb.stderr);
+  const e = await cli(home(srv.url), ['cowork', 'Szabolcs', 'end', '--their-project', 'STS']);
+  assert.equal(e.status, 0, e.stderr);
+  const acc = await cli(home(srv.url), ['cowork', 'accept', 'Szabolcs', '--their-project', 'madsac', '--project', 'MAD/SAC']);
+  assert.equal(acc.status, 0, acc.stderr);
+  const dec = await cli(home(srv.url), ['cowork', 'decline', 'Szabolcs', '--their-project', 'eps']);
+  assert.equal(dec.status, 0, dec.stderr);
+  await srv.close();
+  assert.deepEqual(srv.requests.filter((r) => r.method !== 'GET').map((r) => [r.method, r.url]), [
+    ['DELETE', '/api/v1/coworks/5'], ['POST', '/api/v1/coworks/requests/31/accept'], ['POST', '/api/v1/coworks/requests/32/decline'],
+  ]);
+});
+
 test('cowork accept és decline', async () => {
   const srv = await coworkServer([200, { id: 40, nickname: 'Neo', level: 'project', project: 'matrix' }]);
   const a = await cli(home(srv.url), ['cowork', 'accept', 'Neo', '--project', 'matrix']);

@@ -37,16 +37,18 @@ const HELP_HU = `Használat:
   offtrack flush                               a sorban álló jelentések elküldése
   offtrack nick [<becenév>]                    a becenév kiírása, beállítása ("" törli)
   offtrack coworkers [<könyvtár>]              kik dolgoznak még ezen a repón (becenevek; alapból a jelenlegi könyvtár)
-  offtrack cowork list                         együttműködéseim (munkatárs, saját projekt, szint) és a függő felkérések
+  offtrack cowork list                         együttműködéseim (munkatárs, szint, saját ↔ az ő projektje) és a függő felkérések
   offtrack cowork <becenév> project --project <saját projekt>
                                                projektszintű felkérés (közös repó nélkül is); a munkatársnak el kell fogadnia
-  offtrack cowork <becenév> task [--project <saját projekt>]
+  offtrack cowork <becenév> task [--project <saját projekt>] [--their-project <az ő projektje>]
                                                vissza feladatszintre (egyoldalúan, azonnal)
-  offtrack cowork <becenév> end [--project <saját projekt>]
+  offtrack cowork <becenév> end [--project <saját projekt>] [--their-project <az ő projektje>]
                                                az együttműködés megszüntetése; az átadott feladatok a címzettnél maradnak
-  offtrack cowork accept <becenév> [--project <saját projekt>]
+  offtrack cowork accept <becenév> [--project <saját projekt>] [--their-project <az ő projektje>]
                                                felkérés elfogadása (a --project kötelező, ha nincs javasolt projekt)
-  offtrack cowork decline <becenév>            felkérés elutasítása
+  offtrack cowork decline <becenév> [--their-project <az ő projektje>]
+                                               felkérés elutasítása
+                                               a --their-project több pár közül választ, ha a becenév és a saját projekt kevés
   offtrack mobile url | revoke                 a mobil Claude connector titkos URL-je (új URL), illetve visszavonása
   offtrack backfill [--days 60] [--project <név>] [--dry]
                                                javaslatfájlok a régi sessionökből (~/offtrack-backfill/)
@@ -81,16 +83,18 @@ const HELP_EN = `Usage:
   offtrack flush                               send queued reports
   offtrack nick [<nickname>]                   show or set your nickname ("" clears it)
   offtrack coworkers [<directory>]             who else works on this repo (nicknames; default: the current directory)
-  offtrack cowork list                         my coworks (coworker, own project, level) and pending requests
+  offtrack cowork list                         my coworks (coworker, level, own ↔ their project) and pending requests
   offtrack cowork <nickname> project --project <own project>
                                                request project level (no common repo needed); the coworker must accept
-  offtrack cowork <nickname> task [--project <own project>]
+  offtrack cowork <nickname> task [--project <own project>] [--their-project <their project>]
                                                back to task level (one-sided, immediate)
-  offtrack cowork <nickname> end [--project <own project>]
+  offtrack cowork <nickname> end [--project <own project>] [--their-project <their project>]
                                                end the cowork; handed-off tasks stay with the recipient
-  offtrack cowork accept <nickname> [--project <own project>]
+  offtrack cowork accept <nickname> [--project <own project>] [--their-project <their project>]
                                                accept a request (--project is required when no project is suggested)
-  offtrack cowork decline <nickname>           decline a request
+  offtrack cowork decline <nickname> [--their-project <their project>]
+                                               decline a request
+                                               --their-project picks among several pairs when nickname and own project are not enough
   offtrack mobile url | revoke                 the secret URL of the mobile Claude connector (new URL), or revoke it
   offtrack backfill [--days 60] [--project <name>] [--dry]
                                                proposal files from past sessions (~/offtrack-backfill/)
@@ -269,12 +273,14 @@ async function importFiles(files) {
 async function cowork(args) {
   const opt = [];
   let project = null;
+  let their = null; // a munkatárs projektje: ugyanahhoz a saját projekthez tartozó több pár szétválasztására
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--project' && args[i + 1]) project = args[++i];
+    else if (args[i] === '--their-project' && args[i + 1]) their = args[++i];
     else opt.push(args[i]);
   }
   const [a, b] = opt;
-  if (opt.length === 1 && a === 'list' && !project) return call(get('/api/v1/coworks'), (d) => console.log(formatCoworks(d)));
+  if (opt.length === 1 && a === 'list' && !project && !their) return call(get('/api/v1/coworks'), (d) => console.log(formatCoworks(d)));
   const list = async () => {
     const r = await get('/api/v1/coworks');
     if (!r.ok) throw new Error(errorOf(r));
@@ -282,14 +288,14 @@ async function cowork(args) {
   };
   try {
     if (opt.length === 2 && a === 'accept') {
-      const { found, error } = pickRequest((await list()).incoming, b, project);
+      const { found, error } = pickRequest((await list()).incoming, b, project, their);
       if (error) return fail(error);
       return call(req(`/api/v1/coworks/requests/${found.id}/accept`, { body: project ? { project } : {} }),
         (c) => console.log(L(`Elfogadva: ${c.nickname}, projektszint (saját projekt: ${c.project}).`, `Accepted: ${c.nickname}, project level (own project: ${c.project}).`)));
     }
     if (opt.length === 2 && a === 'decline' && !project) {
-      const incoming = (await list()).incoming.filter((r) => same(r.nickname, b));
-      if (!incoming.length) return fail(L(`Nincs függő felkérésed tőle: ${b}`, `No pending request from: ${b}`));
+      const incoming = (await list()).incoming.filter((r) => same(r.nickname, b) && (!their || same(r.their_project, their)));
+      if (!incoming.length) return fail(L(`Nincs függő felkérésed tőle: ${b}${their ? ` (${their})` : ''}`, `No pending request from: ${b}${their ? ` (${their})` : ''}`));
       for (const r of incoming) {
         const d = await req(`/api/v1/coworks/requests/${r.id}/decline`, { body: {} });
         if (!d.ok) return fail(errorOf(d));
@@ -297,14 +303,14 @@ async function cowork(args) {
       console.log(`${L('Elutasítva', 'Declined')}: ${b}`);
       return 0;
     }
-    if (opt.length === 2 && b === 'project') {
+    if (opt.length === 2 && b === 'project' && !their) {
       if (!project) return fail(L('Add meg a saját projektedet: --project <projekt>.', 'Give your own project: --project <project>.'));
       return call(req('/api/v1/coworks/requests', { body: { nickname: a, project } }),
         (r) => console.log(L(`Felkérés elküldve: ${r.nickname} (saját projekt: ${r.project}). Ha elfogadja, projektszintű lesz az együttműködés.`,
           `Request sent: ${r.nickname} (own project: ${r.project}). Once accepted, the cowork is at project level.`)));
     }
     if (opt.length === 2 && (b === 'task' || b === 'end')) {
-      const { found, error } = pickCowork((await list()).coworks, a, project);
+      const { found, error } = pickCowork((await list()).coworks, a, project, their);
       if (error) return fail(error);
       if (b === 'task') {
         return call(req(`/api/v1/coworks/${found.id}`, { method: 'PATCH', body: { level: 'task' } }),

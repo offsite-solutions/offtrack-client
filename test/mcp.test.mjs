@@ -336,3 +336,17 @@ test('cowork műveletek: URL-ek és törzsek', async () => {
   const r4 = await mcp(home(), [call(7, 'offtrack_cowork', { action: 'request', nickname: 'Neo' })]);
   assert.equal(r4[7].result.isError, true);
 });
+
+test('cowork: a their_project választ az azonos saját projektű párok közül', async () => {
+  const twins = { coworks: [{ id: 5, nickname: 'Szabolcs', level: 'project', project: 'MAD/SAC', their_project: 'sts' },
+    { id: 8, nickname: 'Szabolcs', level: 'task', project: 'MAD/SAC', their_project: 'madsac' }], incoming: [], outgoing: [] };
+  const srv = await recorder((req) => (req.method === 'GET' ? [200, twins] : [200, { id: 5, ended: true }]));
+  const dir = home(srv.url);
+  const amb = await mcp(dir, [call(1, 'offtrack_cowork', { action: 'end', nickname: 'Szabolcs', project: 'MAD/SAC' })]);
+  const res = await mcp(dir, [call(2, 'offtrack_cowork', { action: 'end', nickname: 'Szabolcs', their_project: 'sts' })]);
+  await srv.close();
+  assert.equal(amb[1].result.isError, true);
+  assert.ok(text(amb[1]).includes('their-project'), text(amb[1]));
+  assert.equal(res[2].result.isError, undefined);
+  assert.deepEqual(srv.requests.filter((r) => r.method !== 'GET').map((r) => [r.method, r.url]), [['DELETE', '/api/v1/coworks/5']]);
+});

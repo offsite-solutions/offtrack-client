@@ -137,13 +137,14 @@ async function act(path, body, method, describe) {
 }
 
 server.registerTool('offtrack_cowork', {
-  description: L('Együttműködések munkatársakkal. Csak a felhasználó kérésére hívd. action: list = együttműködések (becenév, szint, saját projekt) és függő felkérések; request = projektszintű felkérés a nickname-nek a saját project-tel (közös repó nélkül is; el kell fogadnia); accept = a nickname felkérésének elfogadása (project: a saját projekted, kötelező, ha nincs javaslat); decline = elutasítás; task = vissza feladatszintre; end = megszüntetés (az átadott feladatok a címzettnél maradnak). Ha egy becenévhez több pár tartozik, a project választja ki.', 'Coworks with coworkers. Call it only when the user asks. action: list = coworks (nickname, level, own project) and pending requests; request = ask nickname for project level, with your own project (no common repo needed; they must accept); accept = accept the request from nickname (project: your own project, required when none is suggested); decline = decline it; task = back to task level; end = end the cowork (handed-off tasks stay with the recipient). When a nickname has several pairs, project picks one.'),
+  description: L('Együttműködések munkatársakkal. Csak a felhasználó kérésére hívd. action: list = együttműködések (becenév, szint, saját és az ő projektje) és függő felkérések; request = projektszintű felkérés a nickname-nek a saját project-tel (közös repó nélkül is; el kell fogadnia); accept = a nickname felkérésének elfogadása (project: a saját projekted, kötelező, ha nincs javaslat); decline = elutasítás; task = vissza feladatszintre; end = megszüntetés (az átadott feladatok a címzettnél maradnak). Ha egy becenévhez több pár tartozik, a project (saját projekt) és a their_project (a munkatárs projektje) választja ki.', 'Coworks with coworkers. Call it only when the user asks. action: list = coworks (nickname, level, own and their project) and pending requests; request = ask nickname for project level, with your own project (no common repo needed; they must accept); accept = accept the request from nickname (project: your own project, required when none is suggested); decline = decline it; task = back to task level; end = end the cowork (handed-off tasks stay with the recipient). When a nickname has several pairs, project (your own) and their_project (the coworker’s project) pick one.'),
   inputSchema: {
     action: z.enum(['list', 'request', 'accept', 'decline', 'task', 'end']),
     nickname: z.string().min(1).max(24).optional(),
     project: z.string().min(1).max(200).optional(),
+    their_project: z.string().min(1).max(200).optional(),
   },
-}, async ({ action, nickname, project }) => {
+}, async ({ action, nickname, project, their_project: their }) => {
   if (action !== 'list' && !nickname) return fail(L('Add meg a becenevet (nickname).', 'Give the nickname.'));
   if (action === 'request') {
     if (!project) return fail(L('Add meg a saját projektedet (project).', 'Give your own project (project).'));
@@ -154,17 +155,17 @@ server.registerTool('offtrack_cowork', {
   if (r.error) return r.error;
   if (action === 'list') return ok(formatCoworks(r.data));
   if (action === 'accept') {
-    const { found, error } = pickRequest(r.data.incoming, nickname, project);
+    const { found, error } = pickRequest(r.data.incoming, nickname, project, their);
     if (error) return fail(error);
     return act(`/api/v1/coworks/requests/${found.id}/accept`, project ? { project } : {}, 'POST',
       (c) => L(`Elfogadva: ${c.nickname}, projektszint (saját projekt: ${c.project}).`, `Accepted: ${c.nickname}, project level (own project: ${c.project}).`));
   }
   if (action === 'decline') {
-    const { found, error } = pickRequest(r.data.incoming, nickname, project);
+    const { found, error } = pickRequest(r.data.incoming, nickname, project, their);
     if (error) return fail(error);
     return act(`/api/v1/coworks/requests/${found.id}/decline`, {}, 'POST', () => `${L('Elutasítva', 'Declined')}: ${found.nickname}.`);
   }
-  const { found, error } = pickCowork(r.data.coworks, nickname, project);
+  const { found, error } = pickCowork(r.data.coworks, nickname, project, their);
   if (error) return fail(error);
   if (action === 'task') {
     return act(`/api/v1/coworks/${found.id}`, { level: 'task' }, 'PATCH',
