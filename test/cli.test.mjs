@@ -439,8 +439,8 @@ test('több pár --project nélkül: hiba', async () => {
 
 // Ugyanahhoz a saját projekthez két pár: csak a munkatárs projektje választ.
 const TWINS = {
-  coworks: [{ id: 5, nickname: 'Szabolcs', level: 'project', project: 'MAD/SAC', their_project: 'sts' },
-    { id: 8, nickname: 'Szabolcs', level: 'task', project: 'MAD/SAC', their_project: 'madsac' }],
+  coworks: [{ id: 5, nickname: 'Szabolcs', level: 'project', project: 'MAD/SAC', their_project: 'sts', repos: [] },
+    { id: 8, nickname: 'Szabolcs', level: 'task', project: 'MAD/SAC', their_project: 'madsac', repos: ['madsac-api', 'madsac-web'] }],
   incoming: [{ id: 31, nickname: 'Szabolcs', level: 'project', project: null, their_project: 'madsac' },
     { id: 32, nickname: 'Szabolcs', level: 'project', project: null, their_project: 'eps' }],
   outgoing: [],
@@ -450,6 +450,7 @@ test('több pár ugyanazzal a saját projekttel: a --their-project választ', as
   const srv = await recorder((req) => (req.method === 'GET' ? [200, TWINS] : [200, { id: 5, ended: true }]));
   const list = await cli(home(srv.url), ['cowork', 'list']);
   assert.ok(list.stdout.includes('MAD/SAC  ↔  az övé: sts') || list.stdout.includes('MAD/SAC  ↔  theirs: sts'), list.stdout);
+  assert.ok(/(közös repók|common repos): madsac-api, madsac-web/.test(list.stdout) && /nincs közös repó|no common repo/.test(list.stdout), list.stdout);
   const amb = await cli(home(srv.url), ['cowork', 'Szabolcs', 'end', '--project', 'MAD/SAC']);
   assert.equal(amb.status, 1);
   assert.ok(amb.stderr.includes('MAD/SAC ↔ sts') && amb.stderr.includes('MAD/SAC ↔ madsac') && amb.stderr.includes('--their-project'), amb.stderr);

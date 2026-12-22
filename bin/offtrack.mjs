@@ -37,7 +37,7 @@ const HELP_HU = `Használat:
   offtrack flush                               a sorban álló jelentések elküldése
   offtrack nick [<becenév>]                    a becenév kiírása, beállítása ("" törli)
   offtrack coworkers [<könyvtár>]              kik dolgoznak még ezen a repón (becenevek; alapból a jelenlegi könyvtár)
-  offtrack cowork list                         együttműködéseim (munkatárs, szint, saját ↔ az ő projektje) és a függő felkérések
+  offtrack cowork list                         együttműködéseim (munkatárs, szint, saját ↔ az ő projektje, közös repók) és a függő felkérések
   offtrack cowork <becenév> project --project <saját projekt>
                                                projektszintű felkérés (közös repó nélkül is); a munkatársnak el kell fogadnia
   offtrack cowork <becenév> task [--project <saját projekt>] [--their-project <az ő projektje>]
@@ -83,7 +83,7 @@ const HELP_EN = `Usage:
   offtrack flush                               send queued reports
   offtrack nick [<nickname>]                   show or set your nickname ("" clears it)
   offtrack coworkers [<directory>]             who else works on this repo (nicknames; default: the current directory)
-  offtrack cowork list                         my coworks (coworker, level, own ↔ their project) and pending requests
+  offtrack cowork list                         my coworks (coworker, level, own ↔ their project, common repos) and pending requests
   offtrack cowork <nickname> project --project <own project>
                                                request project level (no common repo needed); the coworker must accept
   offtrack cowork <nickname> task [--project <own project>] [--their-project <their project>]
